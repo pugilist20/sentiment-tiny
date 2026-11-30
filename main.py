@@ -1,17 +1,20 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from transformers import pipeline, AutoTokenizer, AutoModelForSequenceClassification
 import torch
 
 app = FastAPI(title="Sentiment & Toxicity API")
 
-# --- Модель 1: Анализ тональности (через pipeline) ---
+templates = Jinja2Templates(directory="templates")
+
 sentiment_classifier = pipeline(
     "text-classification",
     model="Facececersek/bedrock-sentiment-tiny"
 )
 
-# --- Модель 2: Детекция токсичности (ручная загрузка) ---
 toxicity_tokenizer = AutoTokenizer.from_pretrained(
     "AmritJain/dendritic-bert-tiny-toxicity"
 )
@@ -25,15 +28,19 @@ class TextRequest(BaseModel):
     text: str
 
 
+@app.get("/", response_class=HTMLResponse)
+async def read_root(request: Request):
+    """Отдаёт главную страницу с формой."""
+    return templates.TemplateResponse(request=request, name="index.html")
+
+
 @app.get("/health")
 def health():
-    """Health check для Render."""
     return {"status": "ok"}
 
 
 @app.post("/predict")
 def predict_sentiment(request: TextRequest):
-    """Классифицирует тональность текста (positive / negative)."""
     result = sentiment_classifier(request.text)[0]
     return {
         "label": result["label"],
@@ -43,23 +50,14 @@ def predict_sentiment(request: TextRequest):
 
 @app.post("/predict/toxicity")
 def predict_toxicity(request: TextRequest):
-    """Классифицирует текст на токсичность (toxic / non-toxic)."""
     inputs = toxicity_tokenizer(
-        request.text,
-        return_tensors="pt",
-        max_length=128,
-        truncation=True,
-        padding=True
+        request.text, return_tensors="pt", max_length=128, truncation=True, padding=True
     )
     with torch.no_grad():
         outputs = toxicity_model(**inputs)
         probabilities = torch.softmax(outputs.logits, dim=-1)
 
-    # Индекс 1 — токсичность (0: non-toxic, 1: toxic)
     toxic_score = probabilities[0][1].item()
     label = "TOXIC" if toxic_score > 0.5 else "NON-TOXIC"
 
-    return {
-        "label": label,
-        "score": round(toxic_score, 4)
-    }
+    return {"label": label, "score": round(toxic_score, 4)}
