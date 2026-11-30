@@ -58,6 +58,8 @@ def predict_toxicity(request: TextRequest):
         probabilities = torch.softmax(outputs.logits, dim=-1)
 
     toxic_score = probabilities[0][1].item()
-    label = "TOXIC" if toxic_score > 0.5 else "NON-TOXIC"
+
+    threshold = 0.65
+    label = "TOXIC" if toxic_score > threshold else "NON-TOXIC"
 
     return {"label": label, "score": round(toxic_score, 4)}
