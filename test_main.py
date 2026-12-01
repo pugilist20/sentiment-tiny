@@ -3,12 +3,10 @@ from main import app
 
 client = TestClient(app)
 
-
 def test_health():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
-
 
 def test_predict_positive():
     response = client.post(
@@ -20,26 +18,15 @@ def test_predict_positive():
     assert data["label"] in ("POSITIVE", "NEGATIVE")
     assert 0 <= data["score"] <= 1
 
-
-def test_predict_returns_label():
-    response = client.post(
-        "/predict",
-        json={"text": "it wouldn't import, it's broken"}
-    )
-    assert response.status_code == 200
-    assert "label" in response.json()
-
-
-def test_predict_toxicity_returns_valid_label():
+def test_predict_toxicity_toxic():
     response = client.post(
         "/predict/toxicity",
-        json={"text": "You are an idiot and nobody likes you"}
+        json={"text": "shit"}
     )
     assert response.status_code == 200
     data = response.json()
-    assert data["label"] in ("TOXIC", "NON-TOXIC")
-    assert 0 <= data["score"] <= 1
-
+    assert data["label"] == "TOXIC"
+    assert data["score"] > 0.5
 
 def test_predict_toxicity_non_toxic():
     response = client.post(

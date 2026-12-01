@@ -1,27 +1,24 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
-from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
-from transformers import pipeline, AutoTokenizer, AutoModelForSequenceClassification
-import torch
+from transformers import pipeline
 
 app = FastAPI(title="Sentiment & Toxicity API")
 
 templates = Jinja2Templates(directory="templates")
 
+# --- Модель 1: Тональность ---
 sentiment_classifier = pipeline(
     "text-classification",
     model="Facececersek/bedrock-sentiment-tiny"
 )
 
-toxicity_tokenizer = AutoTokenizer.from_pretrained(
-    "AmritJain/dendritic-bert-tiny-toxicity"
+# --- Модель 2: Токсичность (рабочая) ---
+toxicity_classifier = pipeline(
+    "text-classification",
+    model="martin-ha/toxic-comment-model"
 )
-toxicity_model = AutoModelForSequenceClassification.from_pretrained(
-    "AmritJain/dendritic-bert-tiny-toxicity"
-)
-toxicity_model.eval()
 
 
 class TextRequest(BaseModel):
@@ -41,6 +38,7 @@ def health():
 
 @app.post("/predict")
 def predict_sentiment(request: TextRequest):
+    """Классифицирует тональность текста."""
     result = sentiment_classifier(request.text)[0]
     return {
         "label": result["label"],
@@ -50,16 +48,19 @@ def predict_sentiment(request: TextRequest):
 
 @app.post("/predict/toxicity")
 def predict_toxicity(request: TextRequest):
-    inputs = toxicity_tokenizer(
-        request.text, return_tensors="pt", max_length=128, truncation=True, padding=True
-    )
-    with torch.no_grad():
-        outputs = toxicity_model(**inputs)
-        probabilities = torch.softmax(outputs.logits, dim=-1)
+    """Классифицирует текст на токсичность."""
+    result = toxicity_classifier(request.text)[0]
 
-    toxic_score = probabilities[0][1].item()
+    print(f"DEBUG: Модель вернула label={result['label']}, score={result['score']}")
 
-    threshold = 0.65
-    label = "TOXIC" if toxic_score > threshold else "NON-TOXIC"
+    raw_label = result["label"].lower()
 
-    return {"label": label, "score": round(toxic_score, 4)}
+    if raw_label in ("toxic", "label_0"):
+        label = "TOXIC"
+    else:
+        label = "NON-TOXIC"
+
+    return {
+        "label": label,
+        "score": round(result["score"], 4)
+    }
